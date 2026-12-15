@@ -1,0 +1,36 @@
+# Infrastrukturen til eksperimentet. API og worker kommer til i de næste trin.
+# Brugernavne og adgangskoder er kun til lokal brug.
+name: synopsis
+
+services:
+  rabbitmq:
+    image: rabbitmq:4-management
+    environment:
+      RABBITMQ_DEFAULT_USER: jobs
+      RABBITMQ_DEFAULT_PASS: jobs
+    ports:
+      - "15672:15672" # management-UI, så man kan se køen i browseren
+    healthcheck:
+      # ping svarer, så snart noden kører. check_port_connectivity venter også
+      # på, at portene til AMQP og management-UI'et tager imod forbindelser.
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: jobs
+      POSTGRES_PASSWORD: jobs
+      POSTGRES_DB: jobs
+    volumes:
+      # Postgres kører filerne i denne mappe, første gang databasen oprettes.
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      # Tjekker over TCP: Under opstarten lytter Postgres kun på en lokal socket,
+      # mens init.sql kører, så den først er klar, når skemaet findes.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U jobs -d jobs"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
