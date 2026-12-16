@@ -18,7 +18,7 @@ Hver variant tilføjer én mekanisme. Alle sender ack efter endt arbejde.
 |---|---|---|
 | 1 | Nej, workeren stopper med det samme | Nej |
 | 2 | Ja | Nej |
-| 3 | Ja | Ja (kommer i næste trin) |
+| 3 | Ja | Ja |
 
 Ved graceful shutdown gør workeren følgende, når den får SIGTERM:
 
@@ -28,6 +28,8 @@ Ved graceful shutdown gør workeren følgende, når den får SIGTERM:
 4. Den lukker ned, før Docker dræber den.
 
 Fristerne passer sammen: workerens 5 sekunder er kortere end de 10 sekunder, .NET venter, og de er igen kortere end de 15 sekunder, Docker venter, før den sender SIGKILL.
+
+Med idempotente trin tjekker workeren, når den modtager et job, hvilke trin der allerede er udført. Dem springer den over, så et job, der er givet tilbage eller leveret igen, fortsætter, hvor det slap, i stedet for at starte forfra.
 
 Vælg varianten med miljøvariablen `VARIANT`, før du starter. Standard er variant 1:
 

@@ -8,6 +8,7 @@ using RabbitMQ.Client.Events;
 // og hver variant tilføjer én mekanisme, som i synopsens tabel:
 //   1: ack efter endt arbejde
 //   2: + graceful shutdown
+//   3: + idempotente trin
 sealed class JobWorker(NpgsqlDataSource db, IConfiguration config, ILogger<JobWorker> logger) : BackgroundService
 {
     const string Queue = "jobs";
@@ -21,6 +22,7 @@ sealed class JobWorker(NpgsqlDataSource db, IConfiguration config, ILogger<JobWo
     readonly int drainSeconds = config.GetValue("Worker:DrainSeconds", 5);
 
     bool GracefulShutdown => variant >= 2;
+    bool IdempotentSteps => variant >= 3;
 
     // Bliver annulleret, når fristen ved graceful shutdown er gået.
     // Jobs, der ikke er færdige til den tid, giver op og afleveres til køen igen.
@@ -109,8 +111,18 @@ sealed class JobWorker(NpgsqlDataSource db, IConfiguration config, ILogger<JobWo
             logger.LogInformation("Job {JobId} startet: {Steps} trin (leveret igen: {Redelivered})",
                 job.JobId, job.Steps, delivery.Redelivered);
 
+            // Variant 3: Hent de trin, der allerede er udført for jobbet, fx af en worker,
+            // der blev stoppet. De bliver sprunget over, så jobbet fortsætter, hvor det slap.
+            var doneSteps = IdempotentSteps ? await GetDoneStepsAsync(job.JobId) : [];
+            if (doneSteps.Count > 0)
+                logger.LogInformation("Job {JobId} fortsætter: {Done} af {Steps} trin er allerede udført",
+                    job.JobId, doneSteps.Count, job.Steps);
+
             for (step = 1; step <= job.Steps; step++)
             {
+                if (doneSteps.Contains(step))
+                    continue; // idempotent: trinnet er allerede udført, så det udføres ikke igen
+
                 await Task.Delay(stepMs, jobToken); // det simulerede arbejde
                 await QueryAsync(                    // den simulerede sideeffekt
                     "INSERT INTO step_executions (job_id, step, worker) VALUES ($1, $2, $3)",
@@ -145,6 +157,13 @@ sealed class JobWorker(NpgsqlDataSource db, IConfiguration config, ILogger<JobWo
         {
             Interlocked.Decrement(ref inFlight);
         }
+    }
+
+    async Task<HashSet<int>> GetDoneStepsAsync(int jobId)
+    {
+        var steps = (int[])(await QueryAsync(
+            "SELECT coalesce(array_agg(DISTINCT step), '{}') FROM step_executions WHERE job_id = $1", jobId))!;
+        return [.. steps];
     }
 
     async Task<object?> QueryAsync(string sql, params object[] values)
