@@ -1,8 +1,21 @@
-# Infrastrukturen til eksperimentet. API og worker kommer til i de næste trin.
+# Systemet til eksperimentet. Workeren kommer til i næste trin.
 # Brugernavne og adgangskoder er kun til lokal brug.
 name: synopsis
 
 services:
+  api:
+    build: ./src/Api
+    environment:
+      ConnectionStrings__Postgres: "Host=postgres;Username=jobs;Password=jobs;Database=jobs;GSS Encryption Mode=Disable"
+      ConnectionStrings__RabbitMQ: "amqp://jobs:jobs@rabbitmq:5672"
+    ports:
+      - "5080:8080"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
   rabbitmq:
     image: rabbitmq:4-management
     environment:
