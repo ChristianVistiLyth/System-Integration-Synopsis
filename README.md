@@ -9,6 +9,7 @@ Kode til min synopsis til eksamen i System Integration (E2026) på EASV om emnet
 - [db/init.sql](db/init.sql): databaseskemaet, som tæller jobs, leveringer og udførte trin.
 - [src/Api](src/Api): API'et, som opretter jobs og lægger dem i køen.
 - [src/Worker](src/Worker): workeren, som henter jobs fra køen og udfører deres trin.
+- [scripts/eksperiment.ps1](scripts/eksperiment.ps1): eksperimentet, som sammenligner de tre varianter.
 
 ## Varianterne
 
@@ -37,7 +38,27 @@ Vælg varianten med miljøvariablen `VARIANT`, før du starter. Standard er vari
 $env:VARIANT = "2"
 ```
 
-## Sådan kører du det
+## Kør eksperimentet
+
+Kræver Docker Desktop og PowerShell. Kør fra repoets rod:
+
+```powershell
+./scripts/eksperiment.ps1
+```
+
+For hver variant starter scriptet forfra med en tom database og en tom kø. Det opretter fire jobs med 6, 8, 12 og 14 trin og udskifter workeren efter 4,5 sekunder. Når alle jobs er færdige, tæller det op i databasen. Undervejs viser det, hvad den gamle og den nye worker logger, og til sidst skriver det en sammenligningstabel i Markdown. Det tager cirka 3 minutter og rydder op efter sig.
+
+Kun tabellen går til output, så du kan gemme den i en fil:
+
+```powershell
+./scripts/eksperiment.ps1 > resultat.md
+```
+
+Du kan vælge andre varianter, jobs og tidspunkt, fx `-Variants 2, 3 -Steps 10, 20 -DeployAfter 8`.
+
+Tallene kan flytte sig ét trin fra kørsel til kørsel, fordi workeren ikke altid er nået lige langt, når den bliver udskiftet. Mønsteret mellem varianterne er det samme.
+
+## Prøv det selv
 
 Kræver Docker Desktop. Byg og start det hele, og vent, til RabbitMQ og Postgres er klar:
 
