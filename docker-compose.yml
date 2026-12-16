@@ -1,4 +1,4 @@
-# Systemet til eksperimentet. Workeren kommer til i næste trin.
+# Systemet til eksperimentet.
 # Brugernavne og adgangskoder er kun til lokal brug.
 name: synopsis
 
@@ -10,6 +10,19 @@ services:
       ConnectionStrings__RabbitMQ: "amqp://jobs:jobs@rabbitmq:5672"
     ports:
       - "5080:8080"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  worker:
+    build: ./src/Worker
+    environment:
+      ConnectionStrings__Postgres: "Host=postgres;Username=jobs;Password=jobs;Database=jobs;GSS Encryption Mode=Disable"
+      ConnectionStrings__RabbitMQ: "amqp://jobs:jobs@rabbitmq:5672"
+      Worker__StepMs: "1000"     # varigheden af ét trin
+      Worker__Concurrency: "4"   # antal jobs, workeren arbejder på samtidig
     depends_on:
       rabbitmq:
         condition: service_healthy
