@@ -8,7 +8,32 @@ Kode til min synopsis til eksamen i System Integration (E2026) på EASV om emnet
 - [docker-compose.yml](docker-compose.yml): API, worker, RabbitMQ og Postgres.
 - [db/init.sql](db/init.sql): databaseskemaet, som tæller jobs, leveringer og udførte trin.
 - [src/Api](src/Api): API'et, som opretter jobs og lægger dem i køen.
-- [src/Worker](src/Worker): workeren, som henter jobs fra køen og udfører deres trin. Lige nu er det variant 1: ack efter endt arbejde, men ingen graceful shutdown og ingen idempotente trin.
+- [src/Worker](src/Worker): workeren, som henter jobs fra køen og udfører deres trin.
+
+## Varianterne
+
+Hver variant tilføjer én mekanisme. Alle sender ack efter endt arbejde.
+
+| Variant | Graceful shutdown | Idempotente trin |
+|---|---|---|
+| 1 | Nej, workeren stopper med det samme | Nej |
+| 2 | Ja | Nej |
+| 3 | Ja | Ja (kommer i næste trin) |
+
+Ved graceful shutdown gør workeren følgende, når den får SIGTERM:
+
+1. Den stopper med at tage nye beskeder fra køen.
+2. Den giver igangværende jobs 5 sekunder til at blive færdige.
+3. Jobs, der ikke er færdige til den tid, giver den tilbage til køen.
+4. Den lukker ned, før Docker dræber den.
+
+Fristerne passer sammen: workerens 5 sekunder er kortere end de 10 sekunder, .NET venter, og de er igen kortere end de 15 sekunder, Docker venter, før den sender SIGKILL.
+
+Vælg varianten med miljøvariablen `VARIANT`, før du starter. Standard er variant 1:
+
+```powershell
+$env:VARIANT = "2"
+```
 
 ## Sådan kører du det
 
