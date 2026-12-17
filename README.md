@@ -81,7 +81,7 @@ Scriptet starter det hele forfra og venter, til du trykker Enter. Imens kan du s
 2. RabbitMQ's management-UI på http://localhost:15672 under Queues og `jobs`. Her går Consumers fra 1 til 0 og tilbage til 1, mens nye messages venter som Ready. UI'et opdaterer tallene cirka hvert 5. sekund.
 3. Terminalen med demo-scriptet.
 
-Når du trykker Enter, kører scriptet samme forløb som eksperimentet. Bagefter viser det, hvad Docker gjorde under deploymentet: Kun workeren bliver genskabt, og RabbitMQ og Postgres kører videre. Til sidst viser det fra Postgres, hvor mange trin de fire første jobs fik udført, og hvilke workers der fik dem. I loggen kan du se workerens navn skifte til den nye containers id, og de to lange jobs starte igen med `leveret igen: True`.
+Når du trykker Enter, kører scriptet samme forløb som eksperimentet. Bagefter viser det, hvad Docker gjorde under deploymentet: Kun workeren bliver genskabt, og RabbitMQ og Postgres kører videre. Derefter viser det ud fra workernes egne tidsstempler, hvor længe der ikke kørte nogen worker (cirka 2 sekunder), og hvor længe ingen worker tog nye messages (cirka 7 sekunder). Hullet skyldes, at Compose stopper den gamle worker, før den starter den nye. Ved en rolling upgrade ville den nye worker starte først. I loggen er det tidsstemplerne på den gamle workers `Nedlukning færdig` og den nye workers `er klar`. Til sidst viser det fra Postgres, hvor mange trin de fire første jobs fik udført, og hvilke workers der fik dem. I loggen kan du se workerens navn skifte til den nye containers id, og de to lange jobs starte igen med `leveret igen: True`.
 
 Containerne kører videre bagefter. Stop dem med `docker compose down -v`. Næste kørsel af scriptet starter forfra, så loggen skal også startes igen.
 
