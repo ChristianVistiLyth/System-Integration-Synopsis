@@ -1,6 +1,14 @@
 # System Integration Synopsis
 
-Kode til min synopsis til eksamen i System Integration (E2026) på EASV om emnet *A deployment while messages are still arriving*: Hvad sker der med de jobs, en worker er i gang med, og med de messages, der stadig ankommer, når workeren bliver udskiftet under en deployment?
+Kode til min synopsis til eksamen i System Integration (E2026) på EASV: *Afbrudte jobs under en deployment*. Hvad sker der med de jobs, en worker er i gang med, når den bliver udskiftet, og hvordan undgår man, at de går tabt, bliver udført to gange eller bliver unødigt forsinket?
+
+## Casen
+
+Synopsen bruger udsendelse af nyhedsbreve som case. Koden bruger de generelle navne:
+
+- Et job er ét nyhedsbrev.
+- Et trin sender nyhedsbrevet til én modtager. I testen skriver trinnet en række i `step_executions` i stedet for at sende en e-mail.
+- Dobbelte trin i eksperimentets tabel er dobbelte e-mails, og et tabt job er et nyhedsbrev, der aldrig blev sendt færdigt.
 
 ## Indhold
 
