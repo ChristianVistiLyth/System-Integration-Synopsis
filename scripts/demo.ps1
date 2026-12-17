@@ -10,7 +10,9 @@ følge med i workerens log og i RabbitMQ's management-UI imens. Det gør følgen
 3. Opretter fire jobs med 6, 8, 12 og 14 trin.
 4. Udskifter workeren efter 4,5 sekunder med `docker compose up -d --force-recreate worker`.
    Samtidig sender det 10 nye jobs med 2 trin, ét i sekundet.
-5. Viser, hvad Docker gjorde under deploymentet, og hvad databasen siger om de fire første jobs.
+5. Viser, hvad Docker gjorde under deploymentet, og hvor længe der ikke kørte nogen worker.
+   Compose stopper den gamle worker, før den starter den nye. Ved en rolling upgrade ville den nye starte først.
+6. Viser, hvad databasen siger om de fire første jobs.
 
 Containerne kører videre bagefter, så du kan vise UI'et og databasen. Stop dem med `docker compose down -v`.
 
@@ -53,6 +55,16 @@ function Wait-Until([scriptblock]$Condition, [int]$Seconds, [string]$What) {
     }
 }
 
+# Tidspunktet på den første loglinje, der matcher. Workeren skriver tiden først på hver linje.
+function Get-LogTime([string[]]$Lines, [string]$Pattern) {
+    foreach ($line in $Lines) {
+        if ($line -match $Pattern -and $line -match '^\s*(\d\d:\d\d:\d\d\.\d{3})') {
+            return [TimeSpan]::ParseExact($Matches[1], 'hh\:mm\:ss\.fff', [cultureinfo]::InvariantCulture)
+        }
+    }
+    throw "Fandt ingen linje med '$Pattern' i workerens log"
+}
+
 function New-Job([int]$JobSteps) {
     Invoke-RestMethod -Method Post "$api/jobs" -ContentType 'application/json' -Body "{`"steps`":$JobSteps}" -TimeoutSec 5
 }
@@ -71,6 +83,12 @@ try {
     Wait-Until { (docker compose logs worker 2>&1) -match 'er klar' } 60 'workeren blev klar'
     Wait-Until { try { Invoke-RestMethod "$api/health" -TimeoutSec 2 | Out-Null; $true } catch { $false } } 30 'API''et svarede'
 
+    # Den gamle workers log gemmes, fordi Compose fjerner containeren ved udskiftningen
+    $oldWorker = (docker compose ps -q worker).Substring(0, 12)
+    $oldLog = Join-Path $env:TEMP 'synopsis-demo-old-worker.log'
+    $logger = Start-Process docker -ArgumentList 'logs', '-f', $oldWorker -NoNewWindow -PassThru `
+        -RedirectStandardOutput $oldLog -RedirectStandardError "$oldLog.err"
+
     # 2. Giv tid til at åbne loggen og UI'et
     Write-Host 'Systemet kører. Åbn nu:'
     Write-Host '  - workerens log i en anden terminal i repoets rod: docker compose logs -f worker'
@@ -78,10 +96,14 @@ try {
     Write-Host 'Tryk Enter for at starte.' -ForegroundColor Yellow
     [void][Console]::In.ReadLine()
 
-    # 3. De fire første jobs
+    # 3. De fire første jobs. Tiden regnes fra det første job ligesom i eksperimentet, så et
+    #    langsomt første kald til API'et ikke flytter udskiftningen og ændrer antallet af dobbelte trin.
+    $first, $rest = $steps
+    $job = New-Job $first
     $clock = [Diagnostics.Stopwatch]::StartNew()
     function Write-Step([string]$Text) { Write-Host ('[{0,5:N1} s] {1}' -f $clock.Elapsed.TotalSeconds, $Text) }
-    foreach ($s in $steps) { $job = New-Job $s; Write-Step "Job $($job.id) oprettet: $s trin" }
+    Write-Step "Job $($job.id) oprettet: $first trin"
+    foreach ($s in $rest) { $job = New-Job $s; Write-Step "Job $($job.id) oprettet: $s trin" }
 
     # 4. Udskift workeren, og send nye jobs, mens det sker. Compose kører i baggrunden, så
     #    scriptet kan sende jobs, mens den gamle worker lukker ned, og mens den nye starter.
@@ -105,7 +127,20 @@ try {
     Write-Step ('Deploymentet tog {0:N1} s. Docker gjorde følgende:' -f $deploySeconds)
     Get-Content $deployLog -Encoding UTF8 | Where-Object { $_.Trim() } | ForEach-Object { Write-Host "    $($_.Trim())" }
 
-    # 5. Vent, til alle jobs er færdige, og vis, hvad databasen siger
+    # 5. Hullet mellem den gamle og den nye worker, målt med workernes egne tidsstempler.
+    #    Det er de samme tider, som står i loggen fra docker compose logs -f worker.
+    Wait-Until { (docker compose logs worker 2>&1) -match 'er klar' } 30 'den nye worker blev klar'
+    $null = $logger.WaitForExit(10000)
+    $old = Get-Content $oldLog -Encoding UTF8
+    $new = docker compose logs worker --no-log-prefix 2>&1 | ForEach-Object { "$_" }
+    $sigterm = Get-LogTime $old 'SIGTERM'
+    $stopped = Get-LogTime $old 'Nedlukning'
+    $ready = Get-LogTime $new 'er klar'
+    Write-Step ('Den gamle worker fik SIGTERM kl. {0:hh\:mm\:ss\.fff} og var lukket kl. {1:hh\:mm\:ss\.fff}. Den nye var klar kl. {2:hh\:mm\:ss\.fff}.' -f $sigterm, $stopped, $ready)
+    Write-Host ('    Ingen worker kørte i {0:N1} s, fra den gamle var lukket, til den nye var klar.' -f ($ready - $stopped).TotalSeconds) -ForegroundColor Yellow
+    Write-Host ('    Ingen worker tog nye messages i {0:N1} s, fra SIGTERM, til den nye var klar.' -f ($ready - $sigterm).TotalSeconds) -ForegroundColor Yellow
+
+    # 6. Vent, til alle jobs er færdige, og vis, hvad databasen siger
     Write-Step 'Venter på, at alle jobs bliver færdige ...'
     Wait-Until { (Invoke-Sql 'SELECT count(*) FROM jobs WHERE completed_at IS NULL') -eq '0' } 120 'alle jobs blev færdige'
     Write-Step 'Alle jobs er færdige.'
@@ -123,6 +158,7 @@ try {
     Write-Host 'Containerne kører stadig, så du kan vise UI''et og databasen. Stop dem med: docker compose down -v'
 }
 finally {
+    if ($logger -and -not $logger.HasExited) { $logger.Kill() }
     $env:IDEMPOTENT = $idempotentBefore
     [Console]::OutputEncoding = $encodingBefore
     Pop-Location
