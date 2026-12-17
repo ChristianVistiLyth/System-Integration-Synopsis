@@ -1,0 +1,31 @@
+sequenceDiagram
+    participant API
+    participant Q as RabbitMQ-queue
+    participant G as Gammel worker
+    participant N as Ny worker
+    participant DB as Postgres
+
+    API->>Q: 4 jobs med 6, 8, 12 og 14 trin
+    Q->>G: Alle 4 jobs (prefetch 4)
+    activate G
+    G->>DB: En række pr. trin, 1 sekund pr. trin
+    Note over G: 4,5 s: SIGTERM fra docker compose up
+    G->>Q: Stopper sin consumer
+    par API tager stadig imod jobs
+        API->>Q: 10 nye jobs med 2 trin, ét pr. sekund
+        Note over Q: Nye messages venter i queuen
+    and Graceful shutdown, shutdown timeout 5 s
+        G->>Q: ack: 6 og 8 trin færdige
+        G->>Q: nack: 12 og 14 trin efter 9 trin
+    end
+    deactivate G
+    Note over G: Gammel worker stopper
+    Note over N: Ny worker klar ca. 2 s senere
+    Q->>N: Redelivery af de 2 lange jobs og de nye jobs
+    activate N
+    N->>DB: Læser checkpoint
+    DB-->>N: Trin 1-9 er udført
+    N->>DB: Fortsætter ved trin 10 og skriver de resterende trin
+    Note over N,DB: 0 trin udført to gange<br/>De 2 lange jobs ca. 4 s forsinket
+    N->>Q: ack: alle jobs færdige, ingen tabt
+    deactivate N
