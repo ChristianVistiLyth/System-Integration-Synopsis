@@ -21,12 +21,13 @@ services:
     environment:
       ConnectionStrings__Postgres: "Host=postgres;Username=jobs;Password=jobs;Database=jobs;GSS Encryption Mode=Disable"
       ConnectionStrings__RabbitMQ: "amqp://jobs:jobs@rabbitmq:5672"
-      Worker__Variant: "${VARIANT:-1}" # 1, 2 eller 3, som i synopsens tabel
-      Worker__StepMs: "1000"           # varigheden af ét trin
-      Worker__Concurrency: "4"         # antal jobs, workeren arbejder på samtidig
-      Worker__DrainSeconds: "5"        # fristen ved graceful shutdown (variant 2 og 3)
-    # Så længe venter Docker efter SIGTERM, før den dræber workeren med SIGKILL.
-    # Fristerne passer sammen: workerens 5 s < .NET's 10 s (Program.cs) < Dockers 15 s.
+      Worker__IdempotentSteps: "${IDEMPOTENT:-false}" # true slår idempotente trin til
+      Worker__StepMs: "1000"                          # varigheden af ét trin
+      Worker__Concurrency: "4"                        # antal jobs, workeren arbejder på samtidig
+      Worker__ShutdownTimeoutSeconds: "5"             # workerens shutdown timeout ved graceful shutdown
+    # Dockers grace period: så længe venter Docker efter SIGTERM, før den dræber workeren med SIGKILL.
+    # Tiderne passer sammen: workerens shutdown timeout på 5 s < .NET's ShutdownTimeout på 10 s (Program.cs)
+    # < Dockers grace period på 15 s.
     stop_grace_period: 15s
     depends_on:
       rabbitmq:
@@ -40,7 +41,7 @@ services:
       RABBITMQ_DEFAULT_USER: jobs
       RABBITMQ_DEFAULT_PASS: jobs
     ports:
-      - "15672:15672" # management-UI, så man kan se køen i browseren
+      - "15672:15672" # management-UI, så man kan se queuen i browseren
     healthcheck:
       # ping svarer, så snart noden kører. check_port_connectivity venter også
       # på, at portene til AMQP og management-UI'et tager imod forbindelser.

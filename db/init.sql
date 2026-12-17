@@ -1,4 +1,4 @@
--- Et job, som API'et har lagt i køen.
+-- Et job, som API'et har lagt i queuen.
 -- Et job, der aldrig får completed_at, er gået tabt.
 CREATE TABLE jobs (
     id           int GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -7,7 +7,7 @@ CREATE TABLE jobs (
     completed_at timestamptz -- sættes, når det sidste trin er udført
 );
 
--- Én række, hver gang en worker modtager en besked om et job.
+-- Én række, hver gang en worker modtager en message om et job.
 -- Flere rækker for samme job betyder, at RabbitMQ har leveret det igen.
 CREATE TABLE deliveries (
     id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
