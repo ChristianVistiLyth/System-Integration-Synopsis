@@ -4,11 +4,8 @@ using Npgsql;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 
-// Henter jobs fra køen og udfører deres trin. Varianten vælges med Worker:Variant,
-// og hver variant tilføjer én mekanisme, som i synopsens tabel:
-//   1: ack efter endt arbejde
-//   2: + graceful shutdown
-//   3: + idempotente trin
+// Henter jobs fra queuen og udfører deres trin. Workeren bruger altid manual ack og graceful shutdown.
+// Worker:IdempotentSteps slår idempotente trin til, så et job fortsætter, hvor det slap.
 sealed class JobWorker(NpgsqlDataSource db, IConfiguration config, ILogger<JobWorker> logger) : BackgroundService
 {
     const string Queue = "jobs";
@@ -16,17 +13,14 @@ sealed class JobWorker(NpgsqlDataSource db, IConfiguration config, ILogger<JobWo
     // Containerens hostname, så man kan se, hvilken worker der gjorde hvad.
     static readonly string Worker = Environment.MachineName;
 
-    readonly int variant = config.GetValue("Worker:Variant", 1);
+    readonly bool idempotentSteps = config.GetValue("Worker:IdempotentSteps", false);
     readonly int stepMs = config.GetValue("Worker:StepMs", 1000);
     readonly ushort concurrency = config.GetValue<ushort>("Worker:Concurrency", 4);
-    readonly int drainSeconds = config.GetValue("Worker:DrainSeconds", 5);
+    readonly int shutdownTimeoutSeconds = config.GetValue("Worker:ShutdownTimeoutSeconds", 5);
 
-    bool GracefulShutdown => variant >= 2;
-    bool IdempotentSteps => variant >= 3;
-
-    // Bliver annulleret, når fristen ved graceful shutdown er gået.
-    // Jobs, der ikke er færdige til den tid, giver op og afleveres til køen igen.
-    readonly CancellationTokenSource drainDeadline = new();
+    // Bliver annulleret, når workerens shutdown timeout er gået.
+    // Jobs, der ikke er færdige til den tid, giver op og sendes tilbage til queuen.
+    readonly CancellationTokenSource shutdownTimeout = new();
 
     // Antal jobs, workeren arbejder på lige nu.
     int inFlight;
@@ -45,21 +39,18 @@ sealed class JobWorker(NpgsqlDataSource db, IConfiguration config, ILogger<JobWo
         await channel.QueueDeclareAsync(Queue, durable: true, exclusive: false, autoDelete: false,
             cancellationToken: stoppingToken);
 
-        // Prefetch: RabbitMQ sender højst så mange beskeder uden ack til workeren.
-        // Det er det samme tal som concurrency, så workeren aldrig holder på beskeder, den ikke arbejder på.
+        // Prefetch: RabbitMQ sender højst så mange messages uden ack til workeren.
+        // Det er det samme tal som concurrency, så workeren aldrig holder på messages, den ikke arbejder på.
         await channel.BasicQosAsync(prefetchSize: 0, prefetchCount: concurrency, global: false, stoppingToken);
 
-        // Variant 1 afbryder jobs, så snart containeren får SIGTERM (stoppingToken).
-        // Variant 2 lader dem køre videre, indtil fristen er gået (drainDeadline).
-        var jobToken = GracefulShutdown ? drainDeadline.Token : stoppingToken;
-
+        // Jobs bliver ikke afbrudt af SIGTERM, men først når shutdown timeout er gået.
         var consumer = new AsyncEventingBasicConsumer(channel);
-        consumer.ReceivedAsync += (_, delivery) => HandleAsync(channel, delivery, jobToken);
+        consumer.ReceivedAsync += (_, delivery) => HandleAsync(channel, delivery, shutdownTimeout.Token);
 
-        // autoAck: false er manuel ack. RabbitMQ beholder beskeden, indtil workeren sender ack.
+        // autoAck: false er manual ack. RabbitMQ beholder messagen, indtil workeren sender ack.
         var consumerTag = await channel.BasicConsumeAsync(Queue, autoAck: false, consumer, stoppingToken);
-        logger.LogInformation("Worker {Worker} er klar: variant {Variant}, {Concurrency} jobs ad gangen, {StepMs} ms pr. trin",
-            Worker, variant, concurrency, stepMs);
+        logger.LogInformation("Worker {Worker} er klar: idempotente trin {Idempotent}, {Concurrency} jobs ad gangen, {StepMs} ms pr. trin",
+            Worker, idempotentSteps ? "til" : "fra", concurrency, stepMs);
 
         try
         {
@@ -70,33 +61,26 @@ sealed class JobWorker(NpgsqlDataSource db, IConfiguration config, ILogger<JobWo
             // stoppingToken bliver annulleret, når containeren får SIGTERM.
         }
 
-        if (!GracefulShutdown)
-        {
-            // Variant 1 stopper med det samme. Igangværende jobs er afbrudt uden ack, og når
-            // forbindelsen lukker her, lægger RabbitMQ deres beskeder tilbage i køen.
-            logger.LogInformation("SIGTERM: stopper med det samme");
-            return;
-        }
-
-        // Variant 2: graceful shutdown.
+        // Graceful shutdown.
         var stopwatch = Stopwatch.StartNew();
-        logger.LogInformation("SIGTERM: tager ikke flere jobs og giver {InFlight} igangværende job(s) {Seconds} s til at blive færdige",
-            Volatile.Read(ref inFlight), drainSeconds);
+        logger.LogInformation("SIGTERM: tager ikke flere messages og giver {InFlight} igangværende job(s) {Seconds} s til at blive færdige",
+            Volatile.Read(ref inFlight), shutdownTimeoutSeconds);
 
-        // 1. Stop med at tage nye beskeder fra køen.
+        // 1. Stop consumeren, så workeren ikke får flere messages. Messages, der ankommer nu,
+        //    bliver i queuen, til den nye worker er klar.
         await channel.BasicCancelAsync(consumerTag);
 
-        // 2. Start fristen. Når den er gået, giver de jobs, der stadig kører, op.
-        drainDeadline.CancelAfter(TimeSpan.FromSeconds(drainSeconds));
+        // 2. Start shutdown timeout. Når den er gået, giver de jobs, der stadig kører, op.
+        shutdownTimeout.CancelAfter(TimeSpan.FromSeconds(shutdownTimeoutSeconds));
 
-        // 3. Vent, til alle jobs enten er færdige eller givet tilbage til køen.
+        // 3. Vent, til alle jobs enten er færdige eller sendt tilbage til queuen.
         while (Volatile.Read(ref inFlight) > 0)
             await Task.Delay(100);
 
         logger.LogInformation("Nedlukning færdig efter {Seconds:F1} s", stopwatch.Elapsed.TotalSeconds);
     }
 
-    async Task HandleAsync(IChannel channel, BasicDeliverEventArgs delivery, CancellationToken jobToken)
+    async Task HandleAsync(IChannel channel, BasicDeliverEventArgs delivery, CancellationToken timeoutToken)
     {
         Interlocked.Increment(ref inFlight);
         var job = JsonSerializer.Deserialize<JobMessage>(delivery.Body.Span, JsonSerializerOptions.Web)!;
@@ -111,9 +95,9 @@ sealed class JobWorker(NpgsqlDataSource db, IConfiguration config, ILogger<JobWo
             logger.LogInformation("Job {JobId} startet: {Steps} trin (leveret igen: {Redelivered})",
                 job.JobId, job.Steps, delivery.Redelivered);
 
-            // Variant 3: Hent de trin, der allerede er udført for jobbet, fx af en worker,
+            // Idempotente trin: Hent de trin, der allerede er udført for jobbet, fx af en worker,
             // der blev stoppet. De bliver sprunget over, så jobbet fortsætter, hvor det slap.
-            var doneSteps = IdempotentSteps ? await GetDoneStepsAsync(job.JobId) : [];
+            var doneSteps = idempotentSteps ? await GetDoneStepsAsync(job.JobId) : [];
             if (doneSteps.Count > 0)
                 logger.LogInformation("Job {JobId} fortsætter: {Done} af {Steps} trin er allerede udført",
                     job.JobId, doneSteps.Count, job.Steps);
@@ -123,8 +107,8 @@ sealed class JobWorker(NpgsqlDataSource db, IConfiguration config, ILogger<JobWo
                 if (doneSteps.Contains(step))
                     continue; // idempotent: trinnet er allerede udført, så det udføres ikke igen
 
-                await Task.Delay(stepMs, jobToken); // det simulerede arbejde
-                await QueryAsync(                    // den simulerede sideeffekt
+                await Task.Delay(stepMs, timeoutToken); // det simulerede arbejde
+                await QueryAsync(                       // den simulerede sideeffekt
                     "INSERT INTO step_executions (job_id, step, worker) VALUES ($1, $2, $3)",
                     job.JobId, step, Worker);
             }
@@ -132,22 +116,17 @@ sealed class JobWorker(NpgsqlDataSource db, IConfiguration config, ILogger<JobWo
             await QueryAsync("UPDATE jobs SET completed_at = now() WHERE id = $1", job.JobId);
             await QueryAsync("UPDATE deliveries SET outcome = 'completed' WHERE id = $1", deliveryId);
 
-            // Ack efter endt arbejde: først nu må RabbitMQ glemme beskeden.
+            // Manual ack, når jobbet er færdigt: først nu må RabbitMQ slette messagen.
             await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false);
             logger.LogInformation("Job {JobId} færdigt", job.JobId);
         }
-        catch (OperationCanceledException) when (!GracefulShutdown)
-        {
-            // Variant 1: ingen ack. RabbitMQ lægger beskeden tilbage i køen, når forbindelsen lukker.
-            logger.LogWarning("Job {JobId} afbrudt under trin {Step}/{Steps} uden ack", job.JobId, step, job.Steps);
-        }
         catch (OperationCanceledException)
         {
-            // Variant 2: fristen er gået. Giv beskeden tilbage til køen med nack og requeue,
-            // så en anden worker kan tage jobbet med det samme.
+            // Shutdown timeout er gået. Send messagen tilbage til queuen med nack og requeue,
+            // så den nye worker kan tage jobbet.
             await QueryAsync("UPDATE deliveries SET outcome = 'handed_back' WHERE id = $1", deliveryId);
             await channel.BasicNackAsync(delivery.DeliveryTag, multiple: false, requeue: true);
-            logger.LogWarning("Job {JobId} givet tilbage under trin {Step}/{Steps}: fristen er gået", job.JobId, step, job.Steps);
+            logger.LogWarning("Job {JobId} sendt tilbage under trin {Step}/{Steps}: shutdown timeout er gået", job.JobId, step, job.Steps);
         }
         catch (Exception ex)
         {
@@ -176,7 +155,7 @@ sealed class JobWorker(NpgsqlDataSource db, IConfiguration config, ILogger<JobWo
 
     public override void Dispose()
     {
-        drainDeadline.Dispose();
+        shutdownTimeout.Dispose();
         base.Dispose();
     }
 }

@@ -12,7 +12,7 @@ var factory = new ConnectionFactory { Uri = new Uri(builder.Configuration.GetCon
 await using var connection = await factory.CreateConnectionAsync("api");
 await using var channel = await connection.CreateChannelAsync();
 
-// Køen er durable, så den overlever en genstart af RabbitMQ.
+// Queuen er durable, så den overlever en genstart af RabbitMQ.
 // Workeren erklærer den på samme måde, så det er lige meget, hvem der starter først.
 await channel.QueueDeclareAsync(Queue, durable: true, exclusive: false, autoDelete: false);
 
@@ -33,7 +33,8 @@ app.MapPost("/jobs", async (CreateJob request) =>
     insert.Parameters.AddWithValue(request.Steps);
     var id = (int)(await insert.ExecuteScalarAsync())!;
 
-    // 2. Læg en besked i køen. Persistent betyder, at RabbitMQ gemmer den på disk.
+    // 2. Læg en message i queuen. Persistent betyder, at RabbitMQ gemmer den på disk.
+    //    API'et venter ikke på workeren, så det tager også imod jobs, mens workeren udskiftes.
     var body = JsonSerializer.SerializeToUtf8Bytes(new JobMessage(id, request.Steps), JsonSerializerOptions.Web);
     var properties = new BasicProperties { Persistent = true };
 
@@ -55,5 +56,5 @@ app.Run();
 // Det, klienten sender: { "steps": 10 }
 record CreateJob(int Steps);
 
-// Beskeden i køen: { "jobId": 1, "steps": 10 }
+// Messagen i queuen: { "jobId": 1, "steps": 10 }
 record JobMessage(int JobId, int Steps);
