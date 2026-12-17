@@ -10,6 +10,8 @@ Kode til min synopsis til eksamen i System Integration (E2026) på EASV om emnet
 - [src/Api](src/Api): API'et, som opretter jobs og lægger dem i queuen.
 - [src/Worker](src/Worker): workeren, som henter jobs fra queuen og udfører deres trin.
 - [scripts/eksperiment.ps1](scripts/eksperiment.ps1): eksperimentet, som sammenligner workeren uden og med idempotente trin.
+- [scripts/demo.ps1](scripts/demo.ps1): en demo af udskiftningen til en præsentation.
+- [docs/diagrammer](docs/diagrammer): sekvensdiagrammer over udskiftningen uden og med idempotente trin.
 
 ## Workeren
 
@@ -53,6 +55,35 @@ Kun tabellen går til output, så du kan gemme den i en fil:
 Du kan vælge andre varianter, jobs og tidspunkter, fx `-Variants med -Steps 10, 20 -DeployAfter 8 -NewJobs 20`.
 
 Tallene kan flytte sig ét trin fra kørsel til kørsel, fordi workeren ikke altid er nået lige langt, når den bliver udskiftet. Mønsteret mellem varianterne er det samme.
+
+## Demo til en præsentation
+
+`scripts/demo.ps1` viser udskiftningen live for én variant ad gangen. Kør fra repoets rod, uden idempotente trin:
+
+```powershell
+./scripts/demo.ps1
+```
+
+Eller med idempotente trin:
+
+```powershell
+./scripts/demo.ps1 -Idempotent
+```
+
+Scriptet starter det hele forfra og venter, til du trykker Enter. Imens kan du stille skærmen op med tre vinduer:
+
+1. En terminal i repoets rod med workerens log. Den følger med fra den gamle worker over i den nye:
+
+   ```powershell
+   docker compose logs -f worker
+   ```
+
+2. RabbitMQ's management-UI på http://localhost:15672 under Queues og `jobs`. Her går Consumers fra 1 til 0 og tilbage til 1, mens nye messages venter som Ready. UI'et opdaterer tallene cirka hvert 5. sekund.
+3. Terminalen med demo-scriptet.
+
+Når du trykker Enter, kører scriptet samme forløb som eksperimentet. Bagefter viser det, hvad Docker gjorde under deploymentet: Kun workeren bliver genskabt, og RabbitMQ og Postgres kører videre. Til sidst viser det fra Postgres, hvor mange trin de fire første jobs fik udført, og hvilke workers der fik dem. I loggen kan du se workerens navn skifte til den nye containers id, og de to lange jobs starte igen med `leveret igen: True`.
+
+Containerne kører videre bagefter. Stop dem med `docker compose down -v`. Næste kørsel af scriptet starter forfra, så loggen skal også startes igen.
 
 ## Prøv det selv
 
