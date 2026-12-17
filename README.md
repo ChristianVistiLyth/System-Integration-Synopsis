@@ -6,8 +6,8 @@ Kode til min synopsis til eksamen i System Integration (E2026) på EASV: *Afbrud
 
 Synopsen bruger udsendelse af nyhedsbreve som case. Koden bruger de generelle navne:
 
-- Et job er ét nyhedsbrev.
-- Et trin sender nyhedsbrevet til én modtager. I testen skriver trinnet en række i `step_executions` i stedet for at sende en e-mail.
+- Et job er ét nyhedsbrev med en liste af modtagere. Message'en i queuen indeholder kun antallet af modtagere (`steps`), og modtagerne er nummereret fra 1.
+- Et trin sender nyhedsbrevet til én modtager på listen. I testen skriver trinnet en række med modtagerens nummer i `step_executions` i stedet for at sende en e-mail.
 - Dobbelte trin i eksperimentets tabel er dobbelte e-mails, og et tabt job er et nyhedsbrev, der aldrig blev sendt færdigt.
 
 ## Indhold
