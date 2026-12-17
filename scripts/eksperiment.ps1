@@ -114,6 +114,8 @@ function Invoke-Variant([string]$Variant) {
                 else { 'ukendt' }
 
     # Ventetid: fra API'et tog imod et nyt job, til en worker fik det første gang.
+    # Ekstra tid: fra API'et tog imod et afbrudt job, til det var færdigt, minus den tid, arbejdet tager.
+    # Et job er afbrudt, hvis en worker fik det uden at gøre det færdigt.
     $c = (Invoke-Sql "SELECT
         (SELECT count(*) FROM jobs WHERE completed_at IS NULL),
         (SELECT count(*) FROM jobs),
@@ -127,9 +129,14 @@ function Invoke-Variant([string]$Variant) {
         (SELECT count(*) - count(DISTINCT (job_id, step)) FROM step_executions),
         (SELECT coalesce(round(extract(epoch FROM max(d.first - j.created_at))::numeric, 1)::text, '')
            FROM jobs j JOIN (SELECT job_id, min(received_at) AS first FROM deliveries GROUP BY job_id) d ON d.job_id = j.id
-          WHERE j.id > $firstJobs)").Split('|')
+          WHERE j.id > $firstJobs),
+        (SELECT coalesce(string_agg(round((extract(epoch FROM j.completed_at - j.created_at) - j.steps * $stepMs / 1000.0)::numeric, 1)::text, ';' ORDER BY j.id), '')
+           FROM jobs j
+          WHERE j.completed_at IS NOT NULL
+            AND j.id IN (SELECT job_id FROM deliveries WHERE outcome IS DISTINCT FROM 'completed'))").Split('|')
     $perJob = Invoke-Sql "SELECT string_agg((SELECT count(*) - count(DISTINCT step) FROM step_executions s WHERE s.job_id = j.id)::text, ' + ' ORDER BY j.id) FROM jobs j WHERE j.id <= $firstJobs"
     $longestWait = if ($c[10]) { Format-Seconds ([double]::Parse($c[10], [cultureinfo]::InvariantCulture)) } else { '-' }
+    $extraTime = if ($c[11]) { ($c[11].Split(';') | ForEach-Object { Format-Seconds ([double]::Parse($_, [cultureinfo]::InvariantCulture)) }) -join ' og ' } else { '-' }
 
     [pscustomobject]@{
         'Tabte jobs'                           = "$($c[0]) af $($c[1])"
@@ -142,6 +149,7 @@ function Invoke-Variant([string]$Variant) {
         'Trin udført'                          = "$($c[7]) af $($c[8])"
         'Dobbelte trin'                        = $c[9]
         'Dobbelte trin i de første jobs'       = $perJob
+        'Ekstra tid for de afbrudte jobs'      = $extraTime
         'Nedlukning af den gamle worker'       = $shutdown
         'Udskiftningen tog'                    = Format-Seconds $replaceTime
         'Længste ventetid for nye jobs'        = $longestWait
@@ -150,6 +158,8 @@ function Invoke-Variant([string]$Variant) {
 
 Push-Location (Split-Path $PSScriptRoot) # repoets rod, hvor docker-compose.yml ligger
 $idempotentBefore = $env:IDEMPOTENT
+# Varigheden af ét trin, som den står i docker-compose.yml. Den bruges til at regne den ekstra tid ud.
+$stepMs = [int](Select-String -Path docker-compose.yml -Pattern 'Worker__StepMs: "(\d+)"').Matches[0].Groups[1].Value
 try {
     $results = foreach ($v in $Variants) { Invoke-Variant $v }
 
