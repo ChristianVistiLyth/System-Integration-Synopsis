@@ -1,0 +1,3 @@
+{ "theme": "neutral",
+  "themeVariables": { "fontFamily": "Arial", "fontSize": "15px" },
+  "sequence": { "mirrorActors": false, "wrap": true, "width": 160, "actorMargin": 100, "messageFontFamily": "Arial", "noteFontFamily": "Arial", "actorFontFamily": "Arial" } }
