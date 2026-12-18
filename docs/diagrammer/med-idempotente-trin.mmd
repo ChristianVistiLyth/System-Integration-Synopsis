@@ -14,8 +14,8 @@ sequenceDiagram
     end
 
     rect rgb(253, 243, 222)
-    Note over API,DB: 4,5-9,5 s: SIGTERM og graceful shutdown
-    G->>Q: Tager ikke<br/>flere messages
+    Note over API,DB: 4,5-9,5 s: SIGTERM udløser graceful shutdown med shutdown timeout på 5 s
+    G->>Q: Tager ikke flere<br/>messages, heller ikke<br/>når de små er færdige
     API->>Q: 10 nye fra 4,5 s, ét pr. sekund.<br/>De venter i queuen
     G->>DB: Sender videre<br/>(op til modtager 9)
     G-->>Q: 6 og 8 s: ack,<br/>de små er sendt
