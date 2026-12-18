@@ -27,12 +27,14 @@ sequenceDiagram
 
     rect rgb(238, 238, 238)
     Note over API,DB: 9,5-11,5 s: Ingen worker kører
+    Note over Q: Forrest i queuen:<br/>de 2 store (nack),<br/>bagved de nye
     end
 
     rect rgb(226, 242, 228)
     Note over API,DB: Fra ca. 11,5 s: Den nye worker fortsætter (forward recovery)
-    Q->>N: De 2 store (redelivery)<br/>og de nye
+    Q->>N: 1. De 2 store (redelivery)
     activate N
+    Q->>N: 2. Derefter de nye
     N->>DB: Læser checkpoint
     DB-->>N: Modtager 1-9<br/>har fået det
     N->>DB: Modtager 10 og frem
