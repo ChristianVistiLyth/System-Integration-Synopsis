@@ -8,7 +8,7 @@ sequenceDiagram
     rect rgb(234, 241, 250)
     Note over API,DB: 0-4,5 s: Den gamle worker sender
     API->>Q: 4 nyhedsbreve med<br/>6, 8, 12 og 14 modtagere
-    Q->>G: Alle 4 (prefetch 4)
+    Q->>G: Alle 4 på én gang<br/>(prefetch 4), unacked<br/>til ack eller nack
     activate G
     G->>DB: 1 s og én række<br/>pr. modtager
     end
