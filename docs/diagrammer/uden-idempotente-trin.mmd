@@ -16,7 +16,8 @@ sequenceDiagram
     rect rgb(253, 243, 222)
     Note over API,DB: 4,5-9,5 s: SIGTERM og graceful shutdown
     G->>Q: Tager ikke<br/>flere messages
-    API->>Q: 10 nye, ét pr. sekund.<br/>De venter i queuen
+    API->>Q: 10 nye fra 4,5 s, ét pr. sekund.<br/>De venter i queuen
+    G->>DB: Sender videre<br/>(op til modtager 9)
     G-->>Q: 6 og 8 s: ack,<br/>de små er sendt
     destroy G
     G-->>Q: 9,5 s: nack, de store<br/>efter modtager 9
