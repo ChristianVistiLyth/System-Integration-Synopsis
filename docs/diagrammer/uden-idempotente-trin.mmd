@@ -7,31 +7,34 @@ sequenceDiagram
 
     rect rgb(234, 241, 250)
     Note over API,DB: 0-4,5 s: Den gamle worker sender
-    API->>Q: 4 nyhedsbreve med<br/>6, 8, 12 og 14 modtagere
+    API->>Q: 4 nyhedsbreve: 2 små med<br/>6 og 8 modtagere og 2 store<br/>med 12 og 14 modtagere
     Q->>G: Alle 4 på én gang<br/>(prefetch 4), unacked<br/>til ack eller nack
     activate G
-    G->>DB: 1 s og én række<br/>pr. modtager
+    G->>DB: Alle 4 ad gangen: 1 s pr. modtager,<br/>og én række i stedet for en e-mail
     end
 
     rect rgb(253, 243, 222)
-    Note over API,DB: 4,5-9,5 s: SIGTERM og graceful shutdown
-    G->>Q: Tager ikke<br/>flere messages
+    Note over API,DB: 4,5-9,5 s: SIGTERM udløser graceful shutdown med shutdown timeout på 5 s
+    G->>Q: Unsubscribe: RabbitMQ
+    Note over G,DB: Ved SIGTERM mangler de små 1,5 og 3,5 s<br/>og de store 7,5 og 9,5 s. Kun de små<br/>kan blive færdige inden 9,5 s
     API->>Q: 10 nye fra 4,5 s, ét pr. sekund.<br/>De venter i queuen
     G->>DB: Sender videre<br/>(op til modtager 9)
     G-->>Q: 6 og 8 s: ack,<br/>de små er sendt
     destroy G
-    G-->>Q: 9,5 s: nack, de store<br/>efter modtager 9
+    G-->>Q: 9,5 s: nack. De store<br/>er ikke færdige, kun<br/>modtager 1-9 er sendt
     deactivate G
     end
 
     rect rgb(238, 238, 238)
     Note over API,DB: 9,5-11,5 s: Ingen worker kører
+    Note over Q: Forrest i queuen:<br/>de 2 store (nack),<br/>bagved de nye
     end
 
     rect rgb(251, 228, 228)
     Note over API,DB: Fra ca. 11,5 s: Den nye worker starter forfra
-    Q->>N: De 2 store (redelivery)<br/>og de nye
+    Q->>N: 1. De 2 store (redelivery)
     activate N
+    Q->>N: 2. Derefter de nye
     N->>DB: Modtager 1-9 igen<br/>(intet checkpoint)
     N->>DB: Modtager 10 og frem
     N-->>Q: ack: alle sendt, ingen tabt
