@@ -19,7 +19,7 @@ Synopsen bruger udsendelse af nyhedsbreve som case. Koden bruger de generelle na
 - [src/Worker](src/Worker): workeren, som henter jobs fra queuen og udfører deres trin.
 - [scripts/eksperiment.ps1](scripts/eksperiment.ps1): eksperimentet, som sammenligner workeren uden og med idempotente trin.
 - [scripts/demo.ps1](scripts/demo.ps1): en demo af udskiftningen til en præsentation.
-- [docs/diagrammer](docs/diagrammer): sekvensdiagrammer over udskiftningen uden og med idempotente trin.
+- [docs/diagrammer](docs/diagrammer): sekvensdiagrammer over udskiftningen uden og med idempotente trin. Se [Diagrammerne](#diagrammerne).
 
 ## Workeren
 
@@ -27,7 +27,7 @@ Workeren bruger altid manual ack: Den sender ack, når et job er færdigt, og f�
 
 Den bruger også altid graceful shutdown. Når den får SIGTERM, gør den følgende:
 
-1. Den stopper sin consumer, så den ikke får flere messages. Messages, der ankommer nu, bliver i queuen, til den nye worker er klar.
+1. Den tager ikke flere messages: Den afmelder sit abonnement på queuen med `BasicCancelAsync`, men beholder forbindelsen, så den stadig kan sende ack og nack. Messages, der ankommer nu, bliver i queuen, til den nye worker er klar.
 2. Den giver igangværende jobs 5 sekunder til at blive færdige. Det er workerens shutdown timeout.
 3. Jobs, der ikke er færdige til den tid, sender den tilbage til queuen med nack.
 4. Den lukker ned, før Docker dræber den.
@@ -92,6 +92,14 @@ Scriptet starter det hele forfra og venter, til du trykker Enter. Imens kan du s
 Når du trykker Enter, kører scriptet samme forløb som eksperimentet. Bagefter viser det, hvad Docker gjorde under deploymentet: Kun workeren bliver genskabt, og RabbitMQ og Postgres kører videre. Derefter viser det ud fra workernes egne tidsstempler, hvor længe der ikke kørte nogen worker (cirka 2 sekunder), og hvor længe ingen worker tog nye messages (cirka 7 sekunder). Hullet skyldes, at Compose stopper den gamle worker, før den starter den nye. Ved en rolling upgrade ville den nye worker starte først. I loggen er det tidsstemplerne på den gamle workers `Nedlukning færdig` og den nye workers `er klar`. Til sidst viser det fra Postgres, hvor mange trin de fire første jobs fik udført, og hvilke workers der fik dem. I loggen kan du se workerens navn skifte til den nye containers id, og de to lange jobs starte igen med `leveret igen: True`.
 
 Containerne kører videre bagefter. Stop dem med `docker compose down -v`. Næste kørsel af scriptet starter forfra, så loggen skal også startes igen.
+
+## Diagrammerne
+
+[docs/diagrammer](docs/diagrammer) har et sekvensdiagram for hver variant, både som Mermaid-fil (`.mmd`) og som PNG. Tiderne i diagrammerne er regnet fra det øjeblik, den gamle worker får de fire første jobs. De er målt i tre kørsler af eksperimentet for hver variant og afrundet, fordi de flytter sig et par tiendedele fra kørsel til kørsel. Byg en PNG igen fra repoets rod:
+
+```powershell
+npx -y -p @mermaid-js/mermaid-cli@11 mmdc -i docs/diagrammer/uden-idempotente-trin.mmd -o docs/diagrammer/uden-idempotente-trin.png -c docs/diagrammer/mermaid-config.json -b white -s 3 -w 900
+```
 
 ## Prøv det selv
 
