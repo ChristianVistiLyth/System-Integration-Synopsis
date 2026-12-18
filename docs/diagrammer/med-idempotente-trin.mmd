@@ -10,7 +10,7 @@ sequenceDiagram
     API->>Q: 4 nyhedsbreve med<br/>6, 8, 12 og 14 modtagere
     Q->>G: Alle 4 på én gang<br/>(prefetch 4), unacked<br/>til ack eller nack
     activate G
-    G->>DB: 1 s og én række<br/>pr. modtager
+    G->>DB: Alle 4 ad gangen: 1 s pr. modtager,<br/>og én række i stedet for en e-mail
     end
 
     rect rgb(253, 243, 222)
