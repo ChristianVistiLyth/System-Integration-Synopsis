@@ -98,7 +98,7 @@ Containerne kører videre bagefter. Stop dem med `docker compose down -v`. Næst
 [docs/diagrammer](docs/diagrammer) har et sekvensdiagram for hver variant, både som Mermaid-fil (`.mmd`) og som PNG. Tiderne i diagrammerne er regnet fra det øjeblik, den gamle worker får de fire første jobs. De er målt i tre kørsler af eksperimentet for hver variant og afrundet, fordi de flytter sig et par tiendedele fra kørsel til kørsel. Byg en PNG igen fra repoets rod:
 
 ```powershell
-npx -y -p @mermaid-js/mermaid-cli@11 mmdc -i docs/diagrammer/uden-idempotente-trin.mmd -o docs/diagrammer/uden-idempotente-trin.png -c docs/diagrammer/mermaid-config.json -b white -s 3 -w 900
+npx -y -p @mermaid-js/mermaid-cli@11 mmdc -i docs/diagrammer/uden-idempotente-trin.mmd -o docs/diagrammer/uden-idempotente-trin.png -c docs/diagrammer/mermaid-config.json -b white -s 3
 ```
 
 ## Prøv det selv

@@ -5,28 +5,36 @@ sequenceDiagram
     participant N as Ny worker<br/>(consumer)
     participant DB as Postgres<br/>(end target)
 
+    rect rgb(234, 241, 250)
+    Note over API,DB: 0-4,5 s: Den gamle worker sender
     API->>Q: 4 nyhedsbreve med<br/>6, 8, 12 og 14 modtagere
-    Q->>G: 0 s: alle 4 nyhedsbreve<br/>(prefetch 4)
+    Q->>G: Alle 4 (prefetch 4)
     activate G
-    G->>DB: Sender: 1 s og én række pr. modtager
-    Note over G: 4,5 s: SIGTERM fra docker compose up
-    G->>Q: Tager ikke flere messages
-    par API tager stadig imod nyhedsbreve
-        API->>Q: 10 nye med 2 modtagere,<br/>ét pr. sekund
-        Note over Q: De nye venter i queuen
-    and Graceful shutdown<br/>med shutdown timeout på 5 s
-        G->>Q: 6 og 8 s: ack, de små er sendt
-        G->>Q: 9,5 s: nack, de store<br/>efter modtager 9
+    G->>DB: 1 s og én række<br/>pr. modtager
     end
+
+    rect rgb(253, 243, 222)
+    Note over API,DB: 4,5-9,5 s: SIGTERM og graceful shutdown
+    G->>Q: Tager ikke<br/>flere messages
+    API->>Q: 10 nye, ét pr. sekund.<br/>De venter i queuen
+    G-->>Q: 6 og 8 s: ack,<br/>de små er sendt
+    destroy G
+    G-->>Q: 9,5 s: nack, de store<br/>efter modtager 9
     deactivate G
-    Note over G: Stopper
-    Note over N: Klar ca. 2 s senere
-    Q->>N: Redelivery af de 2 store
-    Q->>N: De nye nyhedsbreve
+    end
+
+    rect rgb(238, 238, 238)
+    Note over API,DB: 9,5-11,5 s: Ingen worker kører
+    end
+
+    rect rgb(226, 242, 228)
+    Note over API,DB: Fra ca. 11,5 s: Den nye worker fortsætter (forward recovery)
+    Q->>N: De 2 store (redelivery)<br/>og de nye
     activate N
     N->>DB: Læser checkpoint
-    DB-->>N: Modtager 1-9 har fået det
-    N->>DB: Fortsætter ved modtager 10<br/>(forward recovery)
-    Note over N,DB: 0 dobbelte e-mails<br/>De 2 store ca. 4 s forsinket, mest ventetid
-    N->>Q: ack: alle nyhedsbreve sendt, ingen tabt
+    DB-->>N: Modtager 1-9<br/>har fået det
+    N->>DB: Modtager 10 og frem
+    N-->>Q: ack: alle sendt, ingen tabt
     deactivate N
+    end
+    Note over API,DB: Resultat: 0 dobbelte e-mails, og de 2 store blev ca. 4 s forsinket, mest af ventetid

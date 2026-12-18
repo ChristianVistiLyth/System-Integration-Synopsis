@@ -1,3 +1,11 @@
-{ "theme": "neutral",
-  "themeVariables": { "fontFamily": "Arial", "fontSize": "15px" },
-  "sequence": { "mirrorActors": false, "wrap": true, "width": 160, "actorMargin": 100, "messageFontFamily": "Arial", "noteFontFamily": "Arial", "actorFontFamily": "Arial" } }
+{ "theme": "base",
+  "themeVariables": {
+    "fontFamily": "Arial", "fontSize": "17px",
+    "actorBkg": "#f4f4f4", "actorBorder": "#8c8c8c", "actorTextColor": "#222222", "actorLineColor": "#c4c4c4",
+    "signalColor": "#333333", "signalTextColor": "#222222",
+    "noteBkgColor": "#ffffff", "noteBorderColor": "#8c8c8c", "noteTextColor": "#222222",
+    "activationBkgColor": "#d9d9d9", "activationBorderColor": "#7a7a7a",
+    "labelBoxBkgColor": "#f4f4f4", "labelBoxBorderColor": "#8c8c8c", "labelTextColor": "#222222", "loopTextColor": "#222222"
+  },
+  "sequence": { "mirrorActors": false, "wrap": true, "width": 150, "actorMargin": 45, "noteMargin": 8, "messageMargin": 28, "boxMargin": 6,
+    "messageFontFamily": "Arial", "noteFontFamily": "Arial", "actorFontFamily": "Arial", "messageFontSize": 17, "noteFontSize": 17, "actorFontSize": 17 } }
